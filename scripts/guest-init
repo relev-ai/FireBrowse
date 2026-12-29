@@ -1,0 +1,53 @@
+#!/bin/sh
+# PID 1 inside the guest, not on the host. No SSH, no systemd.
+set -eu
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mountpoint -q /dev || mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /run /tmp
+mount -t devpts devpts /dev/pts -o gid=5,mode=620
+mount -t tmpfs tmpfs /dev/shm -o mode=1777,size=256m
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /tmp -o mode=1777,size=256m
+mkdir -p /run/user/1000
+chown 1000:1000 /run/user/1000
+chmod 700 /run/user/1000
+ip link set lo up
+vm_ip= vm_gateway= vm_token= vm_dns= vm_max_tabs=12 vm_downloads=1 vm_dl_file=32 vm_dl_quota=96 vm_dl_ttl=900
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in
+    fb_ip=*) vm_ip=${arg#fb_ip=} ;;
+    fb_gateway=*) vm_gateway=${arg#fb_gateway=} ;;
+    fb_token=*) vm_token=${arg#fb_token=} ;;
+    fb_dns=*) vm_dns=${arg#fb_dns=} ;;
+    fb_max_tabs=*) vm_max_tabs=${arg#fb_max_tabs=} ;;
+    fb_downloads=*) vm_downloads=${arg#fb_downloads=} ;;
+    fb_dl_file=*) vm_dl_file=${arg#fb_dl_file=} ;;
+    fb_dl_quota=*) vm_dl_quota=${arg#fb_dl_quota=} ;;
+    fb_dl_ttl=*) vm_dl_ttl=${arg#fb_dl_ttl=} ;;
+  esac
+done
+test -n "$vm_ip" && test -n "$vm_gateway" && test -n "$vm_token" && test -n "$vm_dns"
+# virtio device is eth0 with net.ifnames=0. Allow time for it to be probed.
+i=0
+while ! ip link show eth0 >/dev/null 2>&1; do
+  i=$((i+1)); test "$i" -lt 50; sleep 0.1
+done
+ip addr add "$vm_ip/30" dev eth0
+ip link set eth0 up
+ip route add default via "$vm_gateway"
+rm -f /etc/resolv.conf
+printf 'nameserver %s\noptions timeout:2 attempts:2\n' "$vm_dns" > /etc/resolv.conf
+# Downloads live on a bounded guest-only filesystem, including incomplete files.
+# tmpfs is demand allocated from guest RAM; no host shared directory.
+if [ "$vm_downloads" = 1 ]; then
+  mkdir -p /downloads
+  mount -t tmpfs tmpfs /downloads -o "size=${vm_dl_quota}m,nr_inodes=1024,uid=1000,gid=1000,mode=0700,noexec,nodev,nosuid"
+fi
+export GUEST_DOWNLOADS="$vm_downloads" GUEST_DL_FILE="$vm_dl_file" GUEST_DL_QUOTA="$vm_dl_quota" GUEST_DL_TTL="$vm_dl_ttl"
+# The API and browser run as a non-root user, and Chromium's own sandbox is enabled.
+export GUEST_TOKEN="$vm_token" GUEST_MAX_TABS="$vm_max_tabs" HOME=/home/browser XDG_RUNTIME_DIR=/run/user/1000
+export PLAYWRIGHT_BROWSERS_PATH=/ms-playwright PYTHONUNBUFFERED=1
+cd /opt/guest
+# keep PID1 as a reaper; tini forwards signals and reaps Chromium descendants.
+exec /usr/bin/tini -- /usr/sbin/runuser -u browser -- /usr/local/bin/python -m uvicorn worker:app --host "$vm_ip" --port 8081 --no-access-log --limit-concurrency 16
