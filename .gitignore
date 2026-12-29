@@ -1,0 +1,17 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+
+.firebrowse-backups/
+
+# Local exports of the API specification
+/openapi.json
+/openapi-agent.json
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+htmlcov/
+.coverage
