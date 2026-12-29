@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "firebrowse"
+description = "Self-hosted browser automation: one hardened Chromium microVM per user."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dynamic = ["version"]
+dependencies = [
+    "fastapi>=0.128,<1",
+    "uvicorn>=0.39,<1",
+    "httpx==0.28.1",
+]
+
+[project.optional-dependencies]
+guest = ["playwright==1.66.0"]
+dev = ["pytest", "pytest-cov", "ruff"]
+
+[project.scripts]
+firebrowse = "api:main"
+
+[project.urls]
+Homepage = "https://github.com/relev-ai/FireBrowse"
+Source = "https://github.com/relev-ai/FireBrowse"
+Issues = "https://github.com/relev-ai/FireBrowse/issues"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+py-modules = ["api", "runner", "models", "api_docs", "download_transport", "version"]
+
+[tool.setuptools.dynamic]
+version = { attr = "version.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "guest"]
+addopts = "-q"
+markers = [
+    "integration: requires a running deployment or Docker",
+    "kvm: requires Docker and KVM to build and boot the image",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402"]
+"scripts/*" = ["E402"]

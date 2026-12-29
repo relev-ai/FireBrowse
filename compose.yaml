@@ -1,0 +1,97 @@
+name: firebrowse
+services:
+
+  runner:
+    platform: linux/amd64
+    build:
+      context: .
+      target: runner
+      args:
+        FC_VERSION: ${FC_VERSION:-v1.19.0}
+        FC_RELEASE_SHA256: ${FC_RELEASE_SHA256:-}
+        FC_KERNEL_URL: ${FC_KERNEL_URL:-}
+        FC_KERNEL_SHA256: ${FC_KERNEL_SHA256:-}
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:-1.66.0}
+    devices:
+      - /dev/kvm:/dev/kvm
+      - /dev/net/tun:/dev/net/tun
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER, KILL]
+    security_opt:
+      - no-new-privileges:true
+    sysctls:
+      net.ipv4.ip_forward: "1"
+      net.ipv6.conf.all.disable_ipv6: "1"
+      net.ipv6.conf.all.forwarding: "0"
+    environment:
+      MAX_BROWSERS: ${MAX_BROWSERS:-4}
+      VM_MEMORY_MIB: ${VM_MEMORY_MIB:-1536}
+      VM_VCPUS: ${VM_VCPUS:-2}
+      MAX_VM_MEMORY_MIB: ${MAX_VM_MEMORY_MIB:-}
+      MAX_VM_VCPUS: ${MAX_VM_VCPUS:-}
+      TOTAL_VM_MEMORY_MIB: ${TOTAL_VM_MEMORY_MIB:-}
+      TOTAL_VM_VCPUS: ${TOTAL_VM_VCPUS:-}
+      DEFAULT_MAX_TABS: ${DEFAULT_MAX_TABS:-12}
+      VM_BOOT_TIMEOUT_SECONDS: ${VM_BOOT_TIMEOUT_SECONDS:-120}
+      IDLE_TIMEOUT_SECONDS: ${IDLE_TIMEOUT_SECONDS:-1800}
+      MAX_SESSION_SECONDS: ${MAX_SESSION_SECONDS:-14400}
+      GUEST_DNS: ${GUEST_DNS:-1.1.1.1}
+      WEB_PORTS: ${WEB_PORTS:-80,443}
+      ALLOW_PRIVATE_CIDRS: ${ALLOW_PRIVATE_CIDRS:-}
+      DENY_CIDRS: ${DENY_CIDRS:-}
+    volumes:
+      - control:/control
+      - vm-state:/vmstate
+    init: true
+    mem_limit: ${RUNNER_MEMORY_LIMIT:-8g}
+    pids_limit: 512
+    stop_grace_period: 30s
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","python","-c","import httpx; t=httpx.HTTPTransport(uds='/control/runner.sock'); c=httpx.Client(transport=t); assert c.get('http://runner/health',timeout=3).status_code==200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks: [egress]
+
+  api:
+    platform: linux/amd64
+    build:
+      context: .
+      target: api
+    depends_on:
+      runner:
+        condition: service_healthy
+    environment:
+      SUPERADMIN_TOKEN: ${SUPERADMIN_TOKEN:?Set a random token of at least 32 characters in .env}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8080}:8000"
+    volumes:
+      - control:/control:ro
+      - api-data:/data
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4).status==200"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
+    networks: [frontend]
+
+networks:
+  egress:
+    driver: bridge
+  frontend:
+    driver: bridge
+
+volumes:
+  control:
+  vm-state:
+  api-data:
