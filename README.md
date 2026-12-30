@@ -53,8 +53,7 @@ Sign in to the admin console at <http://localhost:8080/admin> with that token
 and create a user to obtain a browser token.
 
 - API reference: <http://localhost:8080/docs>
-- OpenAPI: <http://locallhost:8080/openapi.json>
-
+- OpenAPI: <http://localhost:8080/openapi.json>
 - Agent (browser-only) schema: <http://localhost:8080/openapi-agent.json>
 
 ## Images
