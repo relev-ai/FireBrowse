@@ -1,0 +1,22 @@
+# OPTIONAL OVERRIDE - build the images from this source checkout instead of
+# pulling the published ones from ghcr.io. Use it WITH the base file:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up --build
+#
+# The base compose.yaml already sets the image names, so this file only adds
+# the build instructions. FC_* and PLAYWRIGHT_VERSION are used only here.
+services:
+  runner:
+    build:
+      context: .
+      target: runner
+      args:
+        FC_VERSION: ${FC_VERSION:-v1.19.0}
+        FC_RELEASE_SHA256: ${FC_RELEASE_SHA256:-}
+        FC_KERNEL_URL: ${FC_KERNEL_URL:-}
+        FC_KERNEL_SHA256: ${FC_KERNEL_SHA256:-}
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:-1.66.0}
+  api:
+    build:
+      context: .
+      target: api

@@ -42,19 +42,71 @@ to be healthy.
 
 ## Quickstart (Docker Compose)
 
-Requirements: x86-64 Linux, /dev/kvm, /dev/net/tun and Docker Engine with Compose.
+FireBrowse runs as two containers: **api** (web console + REST API) and
+**runner** (a privileged helper that starts one isolated microVM per browser).
+The `compose.yaml` in this repo pulls the official images, so you do not build
+anything.
+
+**You need:** an x86-64 Linux host with `/dev/kvm` and `/dev/net/tun` (a normal
+server or desktop; nested virtualization works) and Docker with the Compose
+plugin (`docker compose version`).
+
+### 1. Configure
 
 ```sh
-cp .env.example .env          # then set SUPERADMIN_TOKEN (openssl rand -hex 32)
-docker compose up -d
+git clone https://github.com/relev-ai/FireBrowse.git
+cd FireBrowse
+cp .env.example .env
 ```
 
-Sign in to the admin console at <http://localhost:8080/admin> with that token
-and create a user to obtain a browser token.
+Set the admin token in `.env` (`SUPERADMIN_TOKEN=`) - generate one with:
+
+```sh
+openssl rand -hex 32
+```
+
+Every other setting already has a working default. The ones you are most
+likely to change:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SUPERADMIN_TOKEN` | (none) | Required. Admin login and master credential |
+| `API_PORT` | `8080` | Host port for the console and API |
+| `BIND_ADDRESS` | `0.0.0.0` | Host interface to bind (`127.0.0.1` = local only) |
+| `FIREBROWSE_VERSION` | `latest` | Which published image tag to run |
+| `MAX_BROWSERS` | `4` | Browsers (microVMs) that may run at once |
+
+### 2. Start
+
+```sh
+docker compose pull      # fetch the official images
+docker compose up -d     # start both; api waits until runner is healthy
+docker compose ps        # both should report healthy
+```
+
+### 3. Use it
+
+Open the admin console at <http://localhost:8080/admin>, sign in with the
+`SUPERADMIN_TOKEN`, and create a user to get a browser token.
 
 - API reference: <http://localhost:8080/docs>
 - OpenAPI: <http://localhost:8080/openapi.json>
 - Agent (browser-only) schema: <http://localhost:8080/openapi-agent.json>
+
+### Stop, upgrade, or build from source
+
+```sh
+docker compose stop                              # stop, keep data
+docker compose down                              # stop and remove containers
+docker compose pull && docker compose up -d      # upgrade to latest images
+```
+
+To run a fixed release, set `FIREBROWSE_VERSION=0.1.0` in `.env`. To build the
+images from this checkout instead of pulling them:
+
+```sh
+docker compose -f compose.yaml -f compose.build.yaml up --build
+```
 
 ## Images
 
@@ -62,6 +114,9 @@ Published to GitHub Container Registry on release:
 
 - `ghcr.io/relev-ai/firebrowse-api` - unprivileged API and web console
 - `ghcr.io/relev-ai/firebrowse-runner` - privileged Firecracker VM runner
+
+Each image is tagged with the release version (for example `0.1.0`) and with
+`latest`. Set `FIREBROWSE_VERSION` in `.env` to run a fixed release.
 
 ## Development
 

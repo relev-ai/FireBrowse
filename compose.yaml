@@ -1,17 +1,20 @@
 name: firebrowse
+
+# FireBrowse runs as two services:
+#   api    -> web console + REST API. Open the console after `up`.
+#   runner -> privileged helper that runs one Firecracker microVM per browser.
+#
+# By default this file uses the OFFICIAL published images, so you do NOT need
+# to build anything: `docker compose up` pulls them automatically. Pin a fixed
+# version with FIREBROWSE_VERSION in .env (defaults to latest).
+#
+# To build from this source instead, add the override:
+#   docker compose -f compose.yaml -f compose.build.yaml up --build
 services:
 
   runner:
     platform: linux/amd64
-    build:
-      context: .
-      target: runner
-      args:
-        FC_VERSION: ${FC_VERSION:-v1.19.0}
-        FC_RELEASE_SHA256: ${FC_RELEASE_SHA256:-}
-        FC_KERNEL_URL: ${FC_KERNEL_URL:-}
-        FC_KERNEL_SHA256: ${FC_KERNEL_SHA256:-}
-        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:-1.66.0}
+    image: ghcr.io/relev-ai/firebrowse-runner:${FIREBROWSE_VERSION:-latest}
     devices:
       - /dev/kvm:/dev/kvm
       - /dev/net/tun:/dev/net/tun
@@ -57,9 +60,7 @@ services:
 
   api:
     platform: linux/amd64
-    build:
-      context: .
-      target: api
+    image: ghcr.io/relev-ai/firebrowse-api:${FIREBROWSE_VERSION:-latest}
     depends_on:
       runner:
         condition: service_healthy
