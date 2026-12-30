@@ -1,168 +1,146 @@
 <div align="center">
 
-<img src="src/ui/firebrowse-wordmark.svg" alt="FireBrowse" width="340">
+<img src="src/ui/firebrowse-wordmark.svg" alt="FireBrowse" width="380" />
 
-![CI](https://github.com/relev-ai/FireBrowse/actions/workflows/ci.yml/badge.svg?branch=main)
-![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
+[![GitHub release](https://img.shields.io/github/v/release/relev-ai/FireBrowse?color=FF6B4A&label=release&style=flat-square)](https://github.com/relev-ai/FireBrowse/releases)
+[![CI](https://github.com/relev-ai/FireBrowse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/relev-ai/FireBrowse/actions/workflows/ci.yml)
+[![Docker](https://img.shields.io/badge/ghcr.io-relev--ai%2Ffirebrowse--api-2496ED?style=flat-square&logo=docker&logoColor=white)](https://ghcr.io/relev-ai/firebrowse-api)
+[![License](https://img.shields.io/badge/license-Apache%202.0-FF6B4A?style=flat-square)](LICENSE)
 
 </div>
 
-**FireBrowse** is a self-hosted browser-automation service built for security.
-It exposes a REST API and a web console for managing Chromium browsers on your
-own infrastructure. Every browser runs isolated in its own Firecracker microVM.
+---
 
-## What it does
+## Table of contents
 
-- **Full API control of a real browser.** Manage tabs, navigate, move the
-pointer, click, drag, scroll, type, send keyboard shortcuts, fill forms, take
-screenshots and retrieve files downloaded during a session.
-- **Multi-user with hard isolation.** One Firecracker microVM per user. Each
-user receives an API token; egress is confined by a per-user firewall policy
-where DENY_CIDRS always overrides ALLOW_PRIVATE_CIDRS.
-- **Admin and live viewer.** With an admin token you create users and set CPU,
-memory and network budgets. The admin console and viewer share the same
-credentials, so a human can watch or take over an agent's session.
+- [Introduction](#introduction)
+- [See it in action](#see-it-in-action)
+- [Architecture](#architecture)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Development](#development)
+- [License](#license)
+
+## Introduction
+
+FireBrowse is a self-hosted browser-automation service built for security. It
+exposes a REST API and a web console to run real Chromium browsers on your own
+infrastructure, and every browser runs isolated in its own Firecracker microVM.
+
+Through the API you drive a real browser end to end - tabs, navigation, clicks,
+typing, screenshots and file downloads. With an admin token you create users,
+give each one a browser token plus CPU, memory and network budgets, and watch or
+take over any session live.
 
 ## See it in action
 
-FireBrowse gives you a live, frame-accurate view of every browser session plus
-a fully documented REST API. The animated capture below drives a real browser
-(tabs, navigation and screenshots); the two panels after it are the admin
-console and the OpenAPI reference.
+Drive a real browser through the API or the live viewer and watch every action:
 
 <p align="center">
-  <img src="src/ui/screenshots/viewer.gif" width="820" alt="FireBrowse live viewer driving a real Chromium browser">
+  <img src="src/ui/screenshots/viewer.gif" alt="FireBrowse live viewer driving a real Chromium browser" width="820" />
 </p>
-<p align="center"><em>Open a browser, drive it and watch every action live - each session runs isolated in its own Firecracker microVM.</em></p>
+<p align="center"><em>Every session runs isolated in its own Firecracker microVM.</em></p>
 
 <table align="center">
   <tr>
     <td align="center" width="50%">
-      <img src="src/ui/screenshots/admin.png" width="430" alt="FireBrowse admin console"><br>
-      <b>Admin console</b> - manage users, tokens, live sessions and CPU/memory budgets.
+      <img src="src/ui/screenshots/admin.png" alt="FireBrowse admin console" width="430" /><br />
+      <b>Admin console</b> - users, tokens, live sessions and resource budgets.
     </td>
     <td align="center" width="50%">
-      <img src="src/ui/screenshots/openapi.png" width="300" alt="FireBrowse OpenAPI reference"><br>
-      <b>OpenAPI</b> - every action (tabs, navigation, input, downloads) is a documented endpoint.
+      <img src="src/ui/screenshots/openapi.png" alt="FireBrowse OpenAPI reference" width="300" /><br />
+      <b>OpenAPI</b> - every action is a documented REST endpoint.
     </td>
   </tr>
 </table>
 
-## Architecture: two images
+## Architecture
 
-FireBrowse ships **two** container images because it splits into two security
-domains with the principle of least privilege:
+FireBrowse splits into two least-privilege domains and ships as two container
+images. The unprivileged `api` (REST API, web console, auth) never touches KVM;
+it forwards browser-lifecycle work to the privileged `runner` over a private unix
+socket, and the runner launches one Firecracker microVM per browser and enforces
+per-VM network policy.
 
 | Image | Runs as | Responsibility |
 |---|---|---|
-| `ghcr.io/relev-ai/firebrowse-api` | unprivileged | The public control plane: the REST API and web console, admin and per-user bearer-token auth, the user store and OpenAPI docs. It never touches KVM; it forwards browser-lifecycle work to the runner over a private unix socket. |
-| `ghcr.io/relev-ai/firebrowse-runner` | privileged (`/dev/kvm`, `/dev/net/tun`) | The host-side engine: it launches and reaps one Firecracker microVM per browser and manages per-VM network policy (iptables). It is reachable only on a unix socket and is never published. |
+| `ghcr.io/relev-ai/firebrowse-api` | unprivileged | Public control plane: REST API and web console, admin and per-user bearer-token auth, user store and OpenAPI docs. No KVM. |
+| `ghcr.io/relev-ai/firebrowse-runner` | privileged (`/dev/kvm`, `/dev/net/tun`) | Host-side engine: launches and reaps one Firecracker microVM per browser and manages per-VM iptables policy. Reachable only on a unix socket; never published. |
 
-Each browser runs isolated in its **own Firecracker microVM** (a guest Playwright
-worker), so tenants share no memory, filesystem or network. Separating the
-unprivileged `api` from the privileged `runner` keeps the internet-facing surface
-sandboxed (read-only rootfs, no capabilities) and confines all KVM and networking
-to the runner. **Run both** with `docker compose`; the `api` waits for the runner
-to be healthy.
+```mermaid
+graph LR
+    U["Client / agent"] -->|"HTTPS :8080"| API["api - REST + console + auth"]
+    API -->|"unix socket"| R["runner - /dev/kvm + /dev/net/tun"]
+    R --> V1["microVM 1 - Playwright"]
+    R --> V2["microVM 2 - Playwright"]
+    V1 -->|"per-VM firewall"| N(("Internet"))
+    V2 -->|"per-VM firewall"| N
+```
 
-## Quickstart (Docker Compose)
+Run both together with `docker compose`; the `api` waits until the `runner` is
+healthy.
 
-FireBrowse runs as two containers: **api** (web console + REST API) and
-**runner** (a privileged helper that starts one isolated microVM per browser).
-The `compose.yaml` in this repo pulls the official images, so you do not build
-anything.
+## Quick start
 
-**You need:** an x86-64 Linux host with `/dev/kvm` and `/dev/net/tun` (a normal
-server or desktop; nested virtualization works) and Docker with the Compose
-plugin (`docker compose version`).
+Requirements: an x86-64 Linux host with `/dev/kvm` and `/dev/net/tun` (nested
+virtualization works) and Docker with the Compose plugin.
 
-### 1. Configure
+1. Clone the repo and create your environment file, then set the admin token:
+
+   ```sh
+   git clone https://github.com/relev-ai/FireBrowse.git
+   cd FireBrowse
+   cp .env.example .env        # set SUPERADMIN_TOKEN (openssl rand -hex 32)
+   ```
+
+2. Start the two published images (this pulls them from GitHub Container Registry):
+
+   ```sh
+   docker compose up -d
+   ```
+
+3. Sign in to the admin console at <http://localhost:8080/admin> with your token
+   and create a user to obtain a browser token. Interactive API docs are at
+   <http://localhost:8080/docs>.
+
+## Configuration
+
+FireBrowse is configured through environment variables (read from `.env`).
+
+| Env | Required | Default | Purpose |
+|---|---|---|---|
+| `SUPERADMIN_TOKEN` | yes | - | Admin login and master credential (`openssl rand -hex 32`) |
+| `BIND_ADDRESS` | no | `0.0.0.0` | Host interface to bind (`127.0.0.1` = local only) |
+| `API_PORT` | no | `8080` | Host port for the console and API |
+| `FIREBROWSE_VERSION` | no | `latest` | Published image tag to run (pin a release, e.g. `0.1.0`) |
+| `MAX_BROWSERS` | no | `4` | Browsers (microVMs) that may run at once |
+| `VM_MEMORY_MIB` | no | `1536` | Memory per browser microVM |
+| `VM_VCPUS` | no | `2` | vCPUs per browser microVM |
+| `DEFAULT_MAX_TABS` | no | `12` | Tabs allowed per browser |
+| `IDLE_TIMEOUT_SECONDS` | no | `1800` | Reclaim a browser after it has been idle |
+| `MAX_SESSION_SECONDS` | no | `14400` | Hard limit on a single browser session |
+| `ALLOW_PRIVATE_CIDRS` | no | - | CIDRs a browser may reach (comma-separated) |
+| `DENY_CIDRS` | no | - | CIDRs a browser may not reach; overrides allow |
+
+## Development
+
+FireBrowse is maintained by [Relev AI](https://relev.ai). Issues and pull
+requests are welcome - see [CONTRIBUTING.md](CONTRIBUTING.md). For security
+reports see [SECURITY.md](SECURITY.md); this project follows the Contributor
+Covenant ([CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)). The public API is pre-1.0
+and may change between minor versions - see [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
 git clone https://github.com/relev-ai/FireBrowse.git
 cd FireBrowse
-cp .env.example .env
-```
+python -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'
+pytest                                    # unit + contract tests (no KVM)
+pytest -m 'kvm or integration'            # requires Docker / KVM
 
-Set the admin token in `.env` (`SUPERADMIN_TOKEN=`) - generate one with:
-
-```sh
-openssl rand -hex 32
-```
-
-Every other setting already has a working default. The ones you are most
-likely to change:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `SUPERADMIN_TOKEN` | (none) | Required. Admin login and master credential |
-| `API_PORT` | `8080` | Host port for the console and API |
-| `BIND_ADDRESS` | `0.0.0.0` | Host interface to bind (`127.0.0.1` = local only) |
-| `FIREBROWSE_VERSION` | `latest` | Which published image tag to run |
-| `MAX_BROWSERS` | `4` | Browsers (microVMs) that may run at once |
-
-### 2. Start
-
-```sh
-docker compose pull      # fetch the official images
-docker compose up -d     # start both; api waits until runner is healthy
-docker compose ps        # both should report healthy
-```
-
-### 3. Use it
-
-Open the admin console at <http://localhost:8080/admin>, sign in with the
-`SUPERADMIN_TOKEN`, and create a user to get a browser token.
-
-- API reference: <http://localhost:8080/docs>
-- OpenAPI: <http://localhost:8080/openapi.json>
-- Agent (browser-only) schema: <http://localhost:8080/openapi-agent.json>
-
-### Stop, upgrade, or build from source
-
-```sh
-docker compose stop                              # stop, keep data
-docker compose down                              # stop and remove containers
-docker compose pull && docker compose up -d      # upgrade to latest images
-```
-
-To run a fixed release, set `FIREBROWSE_VERSION=0.1.0` in `.env`. To build the
-images from this checkout instead of pulling them:
-
-```sh
+# build the images from source instead of pulling them
 docker compose -f compose.yaml -f compose.build.yaml up --build
 ```
-
-## Images
-
-Published to GitHub Container Registry on release:
-
-- `ghcr.io/relev-ai/firebrowse-api` - unprivileged API and web console
-- `ghcr.io/relev-ai/firebrowse-runner` - privileged Firecracker VM runner
-
-Each image is tagged with the release version (for example `0.1.0`) and with
-`latest`. Set `FIREBROWSE_VERSION` in `.env` to run a fixed release.
-
-## Development
-
-```sh
-pip install -e .[dev]
-ruff check .
-python -m pytest                            # unit and contract tests (no KVM)
-python -m pytest -m 'kvm or integration'    # requires Docker/KVM
-```
-
-## Project status
-
-Pre-1.0. The public API may change between minor versions; see
-[CHANGELOG.md](CHANGELOG.md).
-
-## Documentation and policy
-
-- [CONTRIBUTING.md](CONTRIBUTING.md) - workflow and coding style
-- [SECURITY.md](SECURITY.md) - reporting and the isolation model
-- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-- [CHANGELOG.md](CHANGELOG.md)
 
 ## License
 
