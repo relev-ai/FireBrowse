@@ -23,6 +23,31 @@ where DENY_CIDRS always overrides ALLOW_PRIVATE_CIDRS.
 memory and network budgets. The admin console and viewer share the same
 credentials, so a human can watch or take over an agent's session.
 
+## See it in action
+
+FireBrowse gives you a live, frame-accurate view of every browser session plus
+a fully documented REST API. The animated capture below drives a real browser
+(tabs, navigation and screenshots); the two panels after it are the admin
+console and the OpenAPI reference.
+
+<p align="center">
+  <img src="src/ui/screenshots/viewer.gif" width="820" alt="FireBrowse live viewer driving a real Chromium browser">
+</p>
+<p align="center"><em>Open a browser, drive it and watch every action live - each session runs isolated in its own Firecracker microVM.</em></p>
+
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <img src="src/ui/screenshots/admin.png" width="430" alt="FireBrowse admin console"><br>
+      <b>Admin console</b> - manage users, tokens, live sessions and CPU/memory budgets.
+    </td>
+    <td align="center" width="50%">
+      <img src="src/ui/screenshots/openapi.png" width="300" alt="FireBrowse OpenAPI reference"><br>
+      <b>OpenAPI</b> - every action (tabs, navigation, input, downloads) is a documented endpoint.
+    </td>
+  </tr>
+</table>
+
 ## Architecture: two images
 
 FireBrowse ships **two** container images because it splits into two security
