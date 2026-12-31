@@ -3,7 +3,7 @@ FROM python:3.12-slim-bookworm AS guest
 ARG PLAYWRIGHT_VERSION=1.66.0
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright PYTHONDONTWRITEBYTECODE=1
 RUN apt-get update && apt-get install -y --no-install-recommends iproute2 util-linux tini ca-certificates fonts-liberation libatomic1 && pip install --no-cache-dir 'fastapi>=0.128,<1' 'uvicorn>=0.39,<1' "playwright==${PLAYWRIGHT_VERSION}" && python -m playwright install --with-deps chromium && useradd --uid 1000 --create-home --shell /bin/sh browser && rm -rf /var/lib/apt/lists/* /root/.cache
-COPY src/models.py guest/worker.py guest/downloads.py /opt/guest/
+COPY src/models.py guest/worker.py guest/downloads.py guest/uploads.py /opt/guest/
 COPY scripts/guest-init /usr/local/sbin/guest-init
 RUN chmod 755 /usr/local/sbin/guest-init
 
@@ -19,7 +19,7 @@ RUN mkdir -p /artifacts && python /build-artifacts.py && size=$(du -sm /guest | 
 
 FROM python:3.12-slim-bookworm AS common
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN pip install --no-cache-dir 'fastapi>=0.128,<1' 'uvicorn>=0.39,<1' 'httpx==0.28.1' && pip check
+RUN pip install --no-cache-dir 'fastapi>=0.128,<1' 'uvicorn>=0.39,<1' 'httpx==0.28.1' 'python-multipart>=0.0.9,<1' && pip check
 WORKDIR /app
 COPY src/models.py src/download_transport.py src/version.py /app/
 
