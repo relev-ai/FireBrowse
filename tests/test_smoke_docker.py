@@ -36,7 +36,7 @@ def api_container():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     subprocess.run(["docker", "build", "--target", "api", "-t", IMAGE, "."], cwd=root, check=True, timeout=2400)
     subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
-    subprocess.run(["docker", "run", "-d", "--name", NAME, "-e", f"SUPERADMIN_TOKEN={TEST_TOKEN}", "-p", f"{PORT}:8000", IMAGE], check=True, capture_output=True)
+    subprocess.run(["docker", "run", "-d", "--name", NAME, "-e", f"FB_SUPERADMIN_TOKEN={TEST_TOKEN}", "-p", f"{PORT}:8000", IMAGE], check=True, capture_output=True)
     try:
         yield f"http://127.0.0.1:{PORT}"
     finally:

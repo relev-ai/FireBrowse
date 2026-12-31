@@ -17,7 +17,7 @@ class NetworkPolicy(Strict):
     """Public access covers the configured TCP ports. Private networks require explicit destinations.
     The DNS switch permits the configured resolver on UDP and TCP port 53.
     Global deny rules take precedence, including loopback, link-local, peer VM ranges,
-    the runner network, reserved ranges and DENY_CIDRS. IPv6 is disabled."""
+    the runner network, reserved ranges and FB_DENY_CIDRS. IPv6 is disabled."""
     allow_internet: bool = True
     allow_dns: bool = True
     public_ports: Ports = Field(default_factory=lambda: [80, 443], json_schema_extra={"default": [80, 443]})

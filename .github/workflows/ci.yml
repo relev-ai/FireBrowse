@@ -52,10 +52,10 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Boot the artifact and run the smoke test
         env:
-          SUPERADMIN_TOKEN: ${{ secrets.CI_SMOKE_TOKEN }}
+          FB_SUPERADMIN_TOKEN: ${{ secrets.CI_SMOKE_TOKEN }}
         run: |
-          : "${SUPERADMIN_TOKEN:=ci-smoke-0123456789abcdef0123456789abcdef}"
-          docker run -d --name fbapi -e SUPERADMIN_TOKEN="$SUPERADMIN_TOKEN" -p 8080:8000 firebrowse-api:ci
+          : "${FB_SUPERADMIN_TOKEN:=ci-smoke-0123456789abcdef0123456789abcdef}"
+          docker run -d --name fbapi -e FB_SUPERADMIN_TOKEN="$FB_SUPERADMIN_TOKEN" -p 8080:8000 firebrowse-api:ci
           set +e
           python scripts/ci-smoke.py http://127.0.0.1:8080
           smoke_status=$?

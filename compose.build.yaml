@@ -11,11 +11,11 @@ services:
       context: .
       target: runner
       args:
-        FC_VERSION: ${FC_VERSION:-v1.19.0}
-        FC_RELEASE_SHA256: ${FC_RELEASE_SHA256:-}
-        FC_KERNEL_URL: ${FC_KERNEL_URL:-}
-        FC_KERNEL_SHA256: ${FC_KERNEL_SHA256:-}
-        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:-1.66.0}
+        FC_VERSION: ${FB_FC_VERSION:-v1.19.0}
+        FC_RELEASE_SHA256: ${FB_FC_RELEASE_SHA256:-}
+        FC_KERNEL_URL: ${FB_FC_KERNEL_URL:-}
+        FC_KERNEL_SHA256: ${FB_FC_KERNEL_SHA256:-}
+        PLAYWRIGHT_VERSION: ${FB_PLAYWRIGHT_VERSION:-1.66.0}
   api:
     build:
       context: .

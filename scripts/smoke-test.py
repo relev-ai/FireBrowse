@@ -24,12 +24,12 @@ def main():
     u=urlsplit(base)
     if not u.hostname or (u.scheme!="https" and not (u.scheme=="http" and u.hostname in ("localhost","127.0.0.1","::1"))):
         parser.error("Use HTTPS, or HTTP on loopback only")
-    token=os.environ.get("SUPERADMIN_TOKEN")
+    token=os.environ.get("FB_SUPERADMIN_TOKEN")
     if not token:
         try:
-            token=next(l.partition("=")[2].strip() for l in Path(".env").read_text().splitlines() if l.startswith("SUPERADMIN_TOKEN="))
+            token=next(l.partition("=")[2].strip() for l in Path(".env").read_text().splitlines() if l.startswith("FB_SUPERADMIN_TOKEN="))
         except (OSError,StopIteration):
-            parser.error("Set SUPERADMIN_TOKEN env variable or .env")
+            parser.error("Set FB_SUPERADMIN_TOKEN env variable or .env")
     if not token: parser.error("Empty token")
     opener=urllib.request.build_opener(NoRedirect)
     def call(method,path,secret=token,data=None,expected=200,binary=False):

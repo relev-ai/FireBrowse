@@ -22,10 +22,10 @@ from version import __version__
 from download_transport import open_download
 from models import NewUser, NewTab, Navigate, Click, Drag, Point, TypeText, Key, Scroll, SelectorClick, Fill, Viewport, BrowserStatus, TabsResponse, TabInfo, SnapshotResponse, UserCreated, UserUpdate, UserConfig, DownloadInfo, DownloadsResponse
 
-DB = Path(os.getenv("DB_PATH", "/data/service.sqlite3"))
-CONTROL = os.getenv("RUNNER_SOCKET", "/control/runner.sock")
+DB = Path(os.getenv("FB_DB_PATH", "/data/service.sqlite3"))
+CONTROL = os.getenv("FB_RUNNER_SOCKET", "/control/runner.sock")
 AUTH = HTTPBearer(auto_error=False, description="Bearer token for the selected API. Enter only the token value in Swagger UI.")
-ADMIN = os.getenv("SUPERADMIN_TOKEN", "")
+ADMIN = os.getenv("FB_SUPERADMIN_TOKEN", "")
 lifecycle = asyncio.Lock()
 
 def digest(token):
@@ -57,7 +57,7 @@ def init_db():
 @asynccontextmanager
 async def lifespan(app):
     if len(ADMIN)<32 or ADMIN.startswith("replace") or len(set(ADMIN))<12:
-        raise RuntimeError("SUPERADMIN_TOKEN must be a long random secret; generate openssl rand -hex 32")
+        raise RuntimeError("FB_SUPERADMIN_TOKEN must be a long random secret; generate openssl rand -hex 32")
     os.umask(0o077)
     init_db()
     yield
@@ -235,14 +235,14 @@ async def admin_stats():
 async def admin_settings():
     """Returns the effective defaults, resource ceilings and DNS resolver for this host.
 
-    Compose reads host settings from `.env`. `MAX_BROWSERS`, `TOTAL_VM_MEMORY_MIB` and
-    `TOTAL_VM_VCPUS` limit concurrent allocations. `MAX_VM_MEMORY_MIB` and `MAX_VM_VCPUS`
+    Compose reads host settings from `.env`. `FB_MAX_BROWSERS`, `FB_TOTAL_VM_MEMORY_MIB` and
+    `FB_TOTAL_VM_VCPUS` limit concurrent allocations. `FB_MAX_VM_MEMORY_MIB` and `FB_MAX_VM_VCPUS`
     cap each browser. The runner also needs memory for the virtual machine processes.
 
-    `VM_MEMORY_MIB`, `VM_VCPUS`, `DEFAULT_MAX_TABS`, `IDLE_TIMEOUT_SECONDS` and
-    `MAX_SESSION_SECONDS` define inherited resources and timeouts. `WEB_PORTS` and
-    `ALLOW_PRIVATE_CIDRS` define inherited network access. `GUEST_DNS` selects the resolver.
-    `global_denied_cidrs` lists the operator's `DENY_CIDRS` in addition to the built-in
+    `FB_VM_MEMORY_MIB`, `FB_VM_VCPUS`, `FB_DEFAULT_MAX_TABS`, `FB_IDLE_TIMEOUT_SECONDS` and
+    `FB_MAX_SESSION_SECONDS` define inherited resources and timeouts. `FB_WEB_PORTS` and
+    `FB_ALLOW_PRIVATE_CIDRS` define inherited network access. `FB_GUEST_DNS` selects the resolver.
+    `global_denied_cidrs` lists the operator's `FB_DENY_CIDRS` in addition to the built-in
     exclusions described in NetworkPolicy."""
     return relay(await rpc("GET","/settings"))
 
@@ -605,8 +605,8 @@ def main(argv=None):
     import uvicorn
     parser = argparse.ArgumentParser(prog="firebrowse", description="FireBrowse browser API.")
     parser.add_argument("-v", "--version", action="version", version="firebrowse " + __version__)
-    parser.add_argument("--host", default=os.getenv("BIND_ADDRESS", "0.0.0.0"))
-    parser.add_argument("--port", type=int, default=int(os.getenv("API_PORT", "8000")))
+    parser.add_argument("--host", default=os.getenv("FB_BIND_ADDRESS", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.getenv("FB_API_PORT", "8000")))
     args = parser.parse_args(argv)
     uvicorn.run("api:app", host=args.host, port=args.port, log_level="info")
 

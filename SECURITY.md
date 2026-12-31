@@ -24,15 +24,15 @@ user with no host devices; it reaches the runner only over a private Unix
 socket. The runner is the only privileged component and owns /dev/kvm, TAP
 networking and iptables.
 - **Network egress.** Guest egress is denied by default. A per-user policy
-allows only explicit destinations; DENY_CIDRS always takes precedence over
-ALLOW_PRIVATE_CIDRS, and link-local and metadata ranges are always blocked.
+allows only explicit destinations; FB_DENY_CIDRS always takes precedence over
+FB_ALLOW_PRIVATE_CIDRS, and link-local and metadata ranges are always blocked.
 - **Downloads.** Files are streamed through a bounded relay that never follows
 redirects or decompresses upstream bytes and rewrites Content-Disposition to an
 ASCII-safe attachment.
 
 ## Hardening the deployment
 
-- Set SUPERADMIN_TOKEN to a long random secret (openssl rand -hex 32).
+- Set FB_SUPERADMIN_TOKEN to a long random secret (openssl rand -hex 32).
 - Pin FC_RELEASE_SHA256, FC_KERNEL_URL and FC_KERNEL_SHA256 for a reproducible,
 supply-chain-verified build.
 - Keep the API on loopback or behind TLS; never publish the runner socket.

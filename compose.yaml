@@ -6,7 +6,7 @@ name: firebrowse
 #
 # By default this file uses the OFFICIAL published images, so you do NOT need
 # to build anything: `docker compose up` pulls them automatically. Pin a fixed
-# version with FIREBROWSE_VERSION in .env (defaults to latest).
+# version with FB_FIREBROWSE_VERSION in .env (defaults to latest).
 #
 # To build from this source instead, add the override:
 #   docker compose -f compose.yaml -f compose.build.yaml up --build
@@ -14,7 +14,7 @@ services:
 
   runner:
     platform: linux/amd64
-    image: ghcr.io/relev-ai/firebrowse-runner:${FIREBROWSE_VERSION:-latest}
+    image: ghcr.io/relev-ai/firebrowse-runner:${FB_FIREBROWSE_VERSION:-latest}
     devices:
       - /dev/kvm:/dev/kvm
       - /dev/net/tun:/dev/net/tun
@@ -27,26 +27,26 @@ services:
       net.ipv6.conf.all.disable_ipv6: "1"
       net.ipv6.conf.all.forwarding: "0"
     environment:
-      MAX_BROWSERS: ${MAX_BROWSERS:-4}
-      VM_MEMORY_MIB: ${VM_MEMORY_MIB:-1536}
-      VM_VCPUS: ${VM_VCPUS:-2}
-      MAX_VM_MEMORY_MIB: ${MAX_VM_MEMORY_MIB:-}
-      MAX_VM_VCPUS: ${MAX_VM_VCPUS:-}
-      TOTAL_VM_MEMORY_MIB: ${TOTAL_VM_MEMORY_MIB:-}
-      TOTAL_VM_VCPUS: ${TOTAL_VM_VCPUS:-}
-      DEFAULT_MAX_TABS: ${DEFAULT_MAX_TABS:-12}
-      VM_BOOT_TIMEOUT_SECONDS: ${VM_BOOT_TIMEOUT_SECONDS:-120}
-      IDLE_TIMEOUT_SECONDS: ${IDLE_TIMEOUT_SECONDS:-1800}
-      MAX_SESSION_SECONDS: ${MAX_SESSION_SECONDS:-14400}
-      GUEST_DNS: ${GUEST_DNS:-1.1.1.1}
-      WEB_PORTS: ${WEB_PORTS:-80,443}
-      ALLOW_PRIVATE_CIDRS: ${ALLOW_PRIVATE_CIDRS:-}
-      DENY_CIDRS: ${DENY_CIDRS:-}
+      FB_MAX_BROWSERS: ${FB_MAX_BROWSERS:-4}
+      FB_VM_MEMORY_MIB: ${FB_VM_MEMORY_MIB:-1536}
+      FB_VM_VCPUS: ${FB_VM_VCPUS:-2}
+      FB_MAX_VM_MEMORY_MIB: ${FB_MAX_VM_MEMORY_MIB:-}
+      FB_MAX_VM_VCPUS: ${FB_MAX_VM_VCPUS:-}
+      FB_TOTAL_VM_MEMORY_MIB: ${FB_TOTAL_VM_MEMORY_MIB:-}
+      FB_TOTAL_VM_VCPUS: ${FB_TOTAL_VM_VCPUS:-}
+      FB_DEFAULT_MAX_TABS: ${FB_DEFAULT_MAX_TABS:-12}
+      FB_VM_BOOT_TIMEOUT_SECONDS: ${FB_VM_BOOT_TIMEOUT_SECONDS:-120}
+      FB_IDLE_TIMEOUT_SECONDS: ${FB_IDLE_TIMEOUT_SECONDS:-1800}
+      FB_MAX_SESSION_SECONDS: ${FB_MAX_SESSION_SECONDS:-14400}
+      FB_GUEST_DNS: ${FB_GUEST_DNS:-1.1.1.1}
+      FB_WEB_PORTS: ${FB_WEB_PORTS:-80,443}
+      FB_ALLOW_PRIVATE_CIDRS: ${FB_ALLOW_PRIVATE_CIDRS:-}
+      FB_DENY_CIDRS: ${FB_DENY_CIDRS:-}
     volumes:
       - control:/control
       - vm-state:/vmstate
     init: true
-    mem_limit: ${RUNNER_MEMORY_LIMIT:-8g}
+    mem_limit: ${FB_RUNNER_MEMORY_LIMIT:-8g}
     pids_limit: 512
     stop_grace_period: 30s
     restart: unless-stopped
@@ -60,14 +60,14 @@ services:
 
   api:
     platform: linux/amd64
-    image: ghcr.io/relev-ai/firebrowse-api:${FIREBROWSE_VERSION:-latest}
+    image: ghcr.io/relev-ai/firebrowse-api:${FB_FIREBROWSE_VERSION:-latest}
     depends_on:
       runner:
         condition: service_healthy
     environment:
-      SUPERADMIN_TOKEN: ${SUPERADMIN_TOKEN:?Set a random token of at least 32 characters in .env}
+      FB_SUPERADMIN_TOKEN: ${FB_SUPERADMIN_TOKEN:?Set a random token of at least 32 characters in .env}
     ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8080}:8000"
+      - "${FB_BIND_ADDRESS:-127.0.0.1}:${FB_API_PORT:-8080}:8000"
     volumes:
       - control:/control:ro
       - api-data:/data

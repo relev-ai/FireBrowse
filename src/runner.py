@@ -27,21 +27,21 @@ LOG = logging.getLogger("firebrowse.runner")
 VMROOT = Path("/vmstate")
 ARTIFACTS = Path("/artifacts")
 CONTROL = Path("/control/runner.sock")
-CAPACITY = int(os.getenv("MAX_BROWSERS", "4"))
-MEMORY = int(os.getenv("VM_MEMORY_MIB", "1536"))
-VCPU = int(os.getenv("VM_VCPUS", "2"))
-MAX_MEMORY = int(os.getenv("MAX_VM_MEMORY_MIB") or max(4096, MEMORY))
-MAX_VCPU = int(os.getenv("MAX_VM_VCPUS") or max(4, VCPU))
-TOTAL_MEMORY = int(os.getenv("TOTAL_VM_MEMORY_MIB") or CAPACITY * MEMORY)
-TOTAL_VCPU = int(os.getenv("TOTAL_VM_VCPUS") or CAPACITY * VCPU)
-DEFAULT_TABS = int(os.getenv("DEFAULT_MAX_TABS", "12"))
-IDLE = int(os.getenv("IDLE_TIMEOUT_SECONDS", "1800"))
-LIFETIME = int(os.getenv("MAX_SESSION_SECONDS", "14400"))
-BOOT_TIMEOUT = int(os.getenv("VM_BOOT_TIMEOUT_SECONDS", "120"))
-DNS = str(ipaddress.IPv4Address(os.getenv("GUEST_DNS", "1.1.1.1")))
-PORTS = [int(x) for x in os.getenv("WEB_PORTS", "80,443").split(",")]
-ALLOW = [str(ipaddress.IPv4Network(x.strip(), strict=True)) for x in os.getenv("ALLOW_PRIVATE_CIDRS", "").split(",") if x.strip()]
-DENY = [str(ipaddress.IPv4Network(x.strip(), strict=True)) for x in os.getenv("DENY_CIDRS", "").split(",") if x.strip()]
+CAPACITY = int(os.getenv("FB_MAX_BROWSERS", "4"))
+MEMORY = int(os.getenv("FB_VM_MEMORY_MIB", "1536"))
+VCPU = int(os.getenv("FB_VM_VCPUS", "2"))
+MAX_MEMORY = int(os.getenv("FB_MAX_VM_MEMORY_MIB") or max(4096, MEMORY))
+MAX_VCPU = int(os.getenv("FB_MAX_VM_VCPUS") or max(4, VCPU))
+TOTAL_MEMORY = int(os.getenv("FB_TOTAL_VM_MEMORY_MIB") or CAPACITY * MEMORY)
+TOTAL_VCPU = int(os.getenv("FB_TOTAL_VM_VCPUS") or CAPACITY * VCPU)
+DEFAULT_TABS = int(os.getenv("FB_DEFAULT_MAX_TABS", "12"))
+IDLE = int(os.getenv("FB_IDLE_TIMEOUT_SECONDS", "1800"))
+LIFETIME = int(os.getenv("FB_MAX_SESSION_SECONDS", "14400"))
+BOOT_TIMEOUT = int(os.getenv("FB_VM_BOOT_TIMEOUT_SECONDS", "120"))
+DNS = str(ipaddress.IPv4Address(os.getenv("FB_GUEST_DNS", "1.1.1.1")))
+PORTS = [int(x) for x in os.getenv("FB_WEB_PORTS", "80,443").split(",")]
+ALLOW = [str(ipaddress.IPv4Network(x.strip(), strict=True)) for x in os.getenv("FB_ALLOW_PRIVATE_CIDRS", "").split(",") if x.strip()]
+DENY = [str(ipaddress.IPv4Network(x.strip(), strict=True)) for x in os.getenv("FB_DENY_CIDRS", "").split(",") if x.strip()]
 # Never allow control/network infrastructure, cross-VM addresses, metadata or non-unicast.
 HARD_DENY = ["0.0.0.0/8","127.0.0.0/8","169.254.0.0/16","100.64.0.0/10","224.0.0.0/4","240.0.0.0/4","198.18.0.0/15","192.0.0.0/24","192.0.2.0/24","198.51.100.0/24","203.0.113.0/24"]
 PRIVATE = ["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"]
@@ -101,9 +101,9 @@ def firewall():
         raise RuntimeError("Could not identify runner's Docker subnet")
     hard = HARD_DENY + local + DENY
     if any(ipaddress.IPv4Address(DNS) in ipaddress.IPv4Network(n) for n in hard):
-        raise RuntimeError("GUEST_DNS is in a denied network")
+        raise RuntimeError("FB_GUEST_DNS is in a denied network")
     if len(PORTS) > 15 or not PORTS or any(not 1 <= p <= 65535 for p in PORTS):
-        raise RuntimeError("WEB_PORTS must contain 1–15 valid TCP ports")
+        raise RuntimeError("FB_WEB_PORTS must contain 1–15 valid TCP ports")
     chain("FB-OUT"); chain("FB-SOURCES"); chain("FB-IN"); chain("FB-RETURN"); chain("FB-POLICIES")
     # Anti-spoof per TAP installed before the VM starts; default drop.
     ipt("-A", "FB-SOURCES", "-j", "DROP")

@@ -90,7 +90,7 @@ virtualization works) and Docker with the Compose plugin.
    ```sh
    git clone https://github.com/relev-ai/FireBrowse.git
    cd FireBrowse
-   cp .env.example .env        # set SUPERADMIN_TOKEN (openssl rand -hex 32)
+   cp .env.example .env        # set FB_SUPERADMIN_TOKEN (openssl rand -hex 32)
    ```
 
 2. Start the two published images (this pulls them from GitHub Container Registry):
@@ -109,18 +109,18 @@ FireBrowse is configured through environment variables (read from `.env`).
 
 | Env | Required | Default | Purpose |
 |---|---|---|---|
-| `SUPERADMIN_TOKEN` | yes | - | Admin login and master credential (`openssl rand -hex 32`) |
-| `BIND_ADDRESS` | no | `0.0.0.0` | Host interface to bind (`127.0.0.1` = local only) |
-| `API_PORT` | no | `8080` | Host port for the console and API |
-| `FIREBROWSE_VERSION` | no | `latest` | Published image tag to run (pin a release, e.g. `0.1.0`) |
-| `MAX_BROWSERS` | no | `4` | Browsers (microVMs) that may run at once |
-| `VM_MEMORY_MIB` | no | `1536` | Memory per browser microVM |
-| `VM_VCPUS` | no | `2` | vCPUs per browser microVM |
-| `DEFAULT_MAX_TABS` | no | `12` | Tabs allowed per browser |
-| `IDLE_TIMEOUT_SECONDS` | no | `1800` | Reclaim a browser after it has been idle |
-| `MAX_SESSION_SECONDS` | no | `14400` | Hard limit on a single browser session |
-| `ALLOW_PRIVATE_CIDRS` | no | - | CIDRs a browser may reach (comma-separated) |
-| `DENY_CIDRS` | no | - | CIDRs a browser may not reach; overrides allow |
+| `FB_SUPERADMIN_TOKEN` | yes | - | Admin login and master credential (`openssl rand -hex 32`) |
+| `FB_BIND_ADDRESS` | no | `0.0.0.0` | Host interface to bind (`127.0.0.1` = local only) |
+| `FB_API_PORT` | no | `8080` | Host port for the console and API |
+| `FB_FIREBROWSE_VERSION` | no | `latest` | Published image tag to run (pin a release, e.g. `0.1.0`) |
+| `FB_MAX_BROWSERS` | no | `4` | Browsers (microVMs) that may run at once |
+| `FB_VM_MEMORY_MIB` | no | `1536` | Memory per browser microVM |
+| `FB_VM_VCPUS` | no | `2` | vCPUs per browser microVM |
+| `FB_DEFAULT_MAX_TABS` | no | `12` | Tabs allowed per browser |
+| `FB_IDLE_TIMEOUT_SECONDS` | no | `1800` | Reclaim a browser after it has been idle |
+| `FB_MAX_SESSION_SECONDS` | no | `14400` | Hard limit on a single browser session |
+| `FB_ALLOW_PRIVATE_CIDRS` | no | - | CIDRs a browser may reach (comma-separated) |
+| `FB_DENY_CIDRS` | no | - | CIDRs a browser may not reach; overrides allow |
 
 ## Development
 
