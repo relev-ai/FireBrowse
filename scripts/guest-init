@@ -13,7 +13,7 @@ mkdir -p /run/user/1000
 chown 1000:1000 /run/user/1000
 chmod 700 /run/user/1000
 ip link set lo up
-vm_ip= vm_gateway= vm_token= vm_dns= vm_max_tabs=12 vm_downloads=1 vm_dl_file=32 vm_dl_quota=96 vm_dl_ttl=900
+vm_ip= vm_gateway= vm_token= vm_dns= vm_max_tabs=12 vm_downloads=1 vm_dl_file=32 vm_dl_quota=96 vm_dl_ttl=900 vm_uploads=1 vm_up_file=32 vm_up_quota=96
 for arg in $(cat /proc/cmdline); do
   case "$arg" in
     fb_ip=*) vm_ip=${arg#fb_ip=} ;;
@@ -25,6 +25,9 @@ for arg in $(cat /proc/cmdline); do
     fb_dl_file=*) vm_dl_file=${arg#fb_dl_file=} ;;
     fb_dl_quota=*) vm_dl_quota=${arg#fb_dl_quota=} ;;
     fb_dl_ttl=*) vm_dl_ttl=${arg#fb_dl_ttl=} ;;
+    fb_uploads=*) vm_uploads=${arg#fb_uploads=} ;;
+    fb_up_file=*) vm_up_file=${arg#fb_up_file=} ;;
+    fb_up_quota=*) vm_up_quota=${arg#fb_up_quota=} ;;
   esac
 done
 test -n "$vm_ip" && test -n "$vm_gateway" && test -n "$vm_token" && test -n "$vm_dns"
@@ -44,7 +47,13 @@ if [ "$vm_downloads" = 1 ]; then
   mkdir -p /downloads
   mount -t tmpfs tmpfs /downloads -o "size=${vm_dl_quota}m,nr_inodes=1024,uid=1000,gid=1000,mode=0700,noexec,nodev,nosuid"
 fi
+# Uploads for web forms use a separate bounded guest-only filesystem.
+if [ "$vm_uploads" = 1 ]; then
+  mkdir -p /uploads
+  mount -t tmpfs tmpfs /uploads -o "size=${vm_up_quota}m,nr_inodes=1024,uid=1000,gid=1000,mode=0700,noexec,nodev,nosuid"
+fi
 export GUEST_DOWNLOADS="$vm_downloads" GUEST_DL_FILE="$vm_dl_file" GUEST_DL_QUOTA="$vm_dl_quota" GUEST_DL_TTL="$vm_dl_ttl"
+export GUEST_UPLOADS="$vm_uploads" GUEST_UP_FILE="$vm_up_file" GUEST_UP_QUOTA="$vm_up_quota"
 # The API and browser run as a non-root user, and Chromium's own sandbox is enabled.
 export GUEST_TOKEN="$vm_token" GUEST_MAX_TABS="$vm_max_tabs" HOME=/home/browser XDG_RUNTIME_DIR=/run/user/1000
 export PLAYWRIGHT_BROWSERS_PATH=/ms-playwright PYTHONUNBUFFERED=1

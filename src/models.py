@@ -55,6 +55,19 @@ class DownloadPolicy(Strict):
             raise ValueError("Maximum file size cannot exceed download quota")
         return self
 
+class UploadPolicy(Strict):
+    """Ephemeral upload storage uses guest RAM. The per-file limit is checked on
+    upload and cannot exceed the quota. Files are cleared when the browser stops."""
+    enabled: bool = True
+    max_file_mib: int = Field(default=32, ge=1, le=256)
+    quota_mib: int = Field(default=96, ge=1, le=256)
+
+    @model_validator(mode="after")
+    def check_upload_quota(self):
+        if self.max_file_mib > self.quota_mib:
+            raise ValueError("Maximum file size cannot exceed upload quota")
+        return self
+
 class UserConfig(Strict):
     """A complete per-user policy. Omitted fields use the schema defaults."""
     resources: Resources = Field(default_factory=Resources)
@@ -110,6 +123,11 @@ class SelectorClick(Strict):
 class Fill(SelectorClick):
     text: str = Field(max_length=16000)
 
+class Upload(Strict):
+    """Attach previously uploaded files to one file input, identified by selector."""
+    selector: str = Field(min_length=1, max_length=512)
+    uploads: list[str] = Field(min_length=1, max_length=32)
+
 class Viewport(Strict):
     width: int = Field(default=1280, ge=320, le=1920)
     height: int = Field(default=800, ge=240, le=1080)
@@ -138,6 +156,7 @@ OPERATIONS = {
     "back": ("POST", "/back", True),
     "forward": ("POST", "/forward", True),
     "reload": ("POST", "/reload", True),
+    "upload": ("POST", "/upload", True),
 }
 
 
@@ -192,3 +211,13 @@ class DownloadsResponse(BaseModel):
     downloads: list[DownloadInfo]
     used_bytes: int
     quota_bytes: int
+
+class UploadInfo(BaseModel):
+    """A session-scoped upload descriptor. created is a Unix timestamp."""
+    id: str
+    name: str
+    mime: str
+    size: int
+
+class UploadsCleared(BaseModel):
+    cleared: int

@@ -5,10 +5,11 @@ import os
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Depends, Header, HTTPException, Response
+from fastapi import FastAPI, Depends, Header, HTTPException, Request, Response
 from playwright.async_api import async_playwright, Error as PlaywrightError
-from models import Navigate, NewTab, Click, Drag, Point, TypeText, Key, Scroll, SelectorClick, Fill, Viewport, DownloadPolicy
+from models import Navigate, NewTab, Click, Drag, Point, TypeText, Key, Scroll, SelectorClick, Fill, Viewport, DownloadPolicy, Upload, UploadPolicy
 from downloads import Downloads
+from uploads import Uploads
 
 token = os.environ.get("GUEST_TOKEN", "")
 lock = asyncio.Lock()
@@ -21,6 +22,10 @@ downloads=Downloads(DownloadPolicy(
     max_file_mib=int(os.getenv("GUEST_DL_FILE","32")),
     quota_mib=int(os.getenv("GUEST_DL_QUOTA","96")),
     retention_seconds=int(os.getenv("GUEST_DL_TTL","900"))))
+uploads=Uploads(UploadPolicy(
+    enabled=os.getenv("GUEST_UPLOADS","1")=="1",
+    max_file_mib=int(os.getenv("GUEST_UP_FILE","32")),
+    quota_mib=int(os.getenv("GUEST_UP_QUOTA","96"))))
 MAX_TABS = int(os.getenv("GUEST_MAX_TABS", "12"))
 if not 1 <= MAX_TABS <= 32:
     raise RuntimeError("Invalid guest tab limit")
@@ -235,6 +240,16 @@ async def fill(tab_id: uuid.UUID, body: Fill):
         await get_tab(tab_id).locator(body.selector).fill(body.text)
         return {"ok": True}
 
+@app.post("/tabs/{tab_id}/upload")
+async def upload(tab_id: uuid.UUID, body: Upload):
+    async with lock:
+        files = []
+        for upload_id in body.uploads:
+            files.append(await uploads.file_input(upload_id))
+        p = get_tab(tab_id)
+        await p.locator(body.selector).set_input_files(files)
+        return await info(str(tab_id), p)
+
 async def history(tab_id, method):
     async with lock:
         p = get_tab(tab_id)
@@ -267,3 +282,28 @@ async def delete_download(download_id: uuid.UUID):
     if not await downloads.remove(str(download_id)):
         raise HTTPException(404,"Download not found")
     return {"deleted":True}
+
+@app.post("/uploads")
+async def upload_add(request: Request):
+    data = await request.body()
+    name = request.headers.get("x-upload-name", "upload")
+    mime = request.headers.get("x-upload-type", "application/octet-stream")
+    return uploads.add(name, mime, data)
+
+@app.get("/uploads")
+async def uploads_list():
+    return uploads.listing()
+
+@app.get("/uploads/{upload_id}")
+async def upload_file(upload_id: str):
+    return uploads.file(upload_id)
+
+@app.delete("/uploads/{upload_id}")
+async def upload_delete(upload_id: str):
+    if not uploads.remove(upload_id):
+        raise HTTPException(404, "Upload not found")
+    return Response(status_code=204)
+
+@app.delete("/uploads")
+async def uploads_clear():
+    return {"cleared": uploads.clear()}

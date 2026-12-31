@@ -18,10 +18,10 @@ from pathlib import Path
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel
 from models import OPERATIONS, UserConfig, VMStart
-from download_transport import open_download, MIB
+from download_transport import open_download, open_upload, MIB
 
 LOG = logging.getLogger("firebrowse.runner")
 VMROOT = Path("/vmstate")
@@ -47,6 +47,10 @@ HARD_DENY = ["0.0.0.0/8","127.0.0.0/8","169.254.0.0/16","100.64.0.0/10","224.0.0
 PRIVATE = ["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"]
 VM_CIDR = "100.64.0.0/10"
 MAX_RESPONSE = 10 * 1024 * 1024
+# Host-side upload limits. Files are staged in each microVM and cleared with the session.
+UPLOADS_ON = os.getenv("FB_UPLOADS","1") == "1"
+UP_FILE = int(os.getenv("FB_UPLOAD_MAX_FILE_MIB","32"))
+UP_QUOTA = int(os.getenv("FB_UPLOAD_QUOTA_MIB","96"))
 vms = {}
 lifecycle = asyncio.Lock()
 
@@ -208,6 +212,7 @@ class VM:
     touched: float = field(default_factory=time.time)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     download_streams: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
+    upload_streams: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
     boot_tail: bytearray = field(default_factory=bytearray)
     ready: bool = False
     drain: asyncio.Task | None = None
@@ -254,6 +259,18 @@ async def guest(vm, method, path, body=None, timeout=45):
             if content_type not in ("application/json","image/png"):
                 raise HTTPException(502, "Unexpected guest response")
             return Response(bytes(data), status_code=r.status_code, media_type=content_type)
+async def guest_raw(vm, method, path, content=b"", headers=None, timeout=45):
+    # Forward a raw request body to the guest and relay the response body back.
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout) as c:
+        r = await c.request(method, f"http://{vm.ip}:8081{path}", content=content,
+                            headers={"Authorization": f"Bearer {vm.token}", **(headers or {})})
+        if 300 <= r.status_code < 400:
+            raise HTTPException(502, "Guest redirect refused")
+        if len(r.content) > MAX_RESPONSE:
+            raise HTTPException(502, "Guest response too large")
+        return Response(r.content, status_code=r.status_code,
+                        media_type=r.headers.get("content-type", "application/json").split(";")[0])
+
 
 async def cleanup(vm):
     # Cut network access before killing the VM; do not report stopped if it did not exit.
@@ -301,7 +318,7 @@ async def launch(user, slot, policy):
         install_policy(vm)
         config = {
             "boot-source": {"kernel_image_path":str(ARTIFACTS/"vmlinux"),
-                "boot_args":f"console=ttyS0 reboot=k panic=1 pci=off ipv6.disable=1 net.ifnames=0 root=/dev/vda rw rootfstype=ext4 init=/usr/local/sbin/guest-init fb_ip={addr} fb_gateway={gateway} fb_token={vm.token} fb_dns={DNS} fb_max_tabs={policy.resources.max_tabs} fb_downloads={int(policy.download_policy.enabled)} fb_dl_file={policy.download_policy.max_file_mib} fb_dl_quota={policy.download_policy.quota_mib} fb_dl_ttl={policy.download_policy.retention_seconds}" },
+                "boot_args":f"console=ttyS0 reboot=k panic=1 pci=off ipv6.disable=1 net.ifnames=0 root=/dev/vda rw rootfstype=ext4 init=/usr/local/sbin/guest-init fb_ip={addr} fb_gateway={gateway} fb_token={vm.token} fb_dns={DNS} fb_max_tabs={policy.resources.max_tabs} fb_downloads={int(policy.download_policy.enabled)} fb_dl_file={policy.download_policy.max_file_mib} fb_dl_quota={policy.download_policy.quota_mib} fb_dl_ttl={policy.download_policy.retention_seconds} fb_uploads={int(UPLOADS_ON)} fb_up_file={UP_FILE} fb_up_quota={UP_QUOTA}" },
             "drives":[{"drive_id":"rootfs","path_on_host":str(rootfs),"is_root_device":True,"is_read_only":False}],
             "machine-config":{"vcpu_count":policy.resources.vcpus,"mem_size_mib":policy.resources.memory_mib,"smt":False},
             "network-interfaces":[{"iface_id":"eth0","guest_mac":f"02:fc:00:00:00:{slot:02x}","host_dev_name":vm.tap}]
@@ -492,6 +509,89 @@ async def transfer_download(user_id: uuid.UUID, download_id: uuid.UUID):
           headers={"Authorization":f"Bearer {vm.token}"},
           max_bytes=vm.config.download_policy.max_file_mib*MIB,
           on_close=vm.download_streams.release)
+
+@app.post("/vm/{user_id}/uploads")
+async def upload_add(user_id: uuid.UUID, request: Request):
+    vm = vms.get(str(user_id))
+    if not vm or not vm.live():
+        raise HTTPException(409, "Create browser first")
+    if not UPLOADS_ON:
+        raise HTTPException(403, "Uploads disabled by host policy")
+    body = await request.body()
+    if len(body) > UP_FILE * MIB:
+        raise HTTPException(413, "Upload exceeds the per-file limit")
+    async with vm.lock:
+        if vms.get(str(user_id)) is not vm or not vm.live():
+            raise HTTPException(409, "Browser stopped")
+        vm.touched = time.time()
+        try:
+            return await guest_raw(vm, "POST", "/uploads", content=body, headers={
+                "x-upload-name": request.headers.get("x-upload-name", "upload"),
+                "x-upload-type": request.headers.get("x-upload-type", "application/octet-stream")})
+        except httpx.HTTPError:
+            raise HTTPException(502, "Guest unavailable")
+
+@app.get("/vm/{user_id}/uploads")
+async def uploads_list(user_id: uuid.UUID):
+    vm = vms.get(str(user_id))
+    if not vm or not vm.live():
+        raise HTTPException(409, "Create browser first")
+    if not UPLOADS_ON:
+        raise HTTPException(403, "Uploads disabled by host policy")
+    vm.touched = time.time()
+    try:
+        return await guest_raw(vm, "GET", "/uploads")
+    except httpx.HTTPError:
+        raise HTTPException(502, "Guest unavailable")
+
+@app.get("/vm/{user_id}/uploads/{upload_id}")
+async def upload_stream(user_id: uuid.UUID, upload_id: str):
+    if not re.fullmatch(r"[0-9a-f]{1,64}", upload_id):
+        raise HTTPException(404, "Upload not found")
+    vm = vms.get(str(user_id))
+    if not vm or not vm.live():
+        raise HTTPException(409, "Create browser first")
+    if not UPLOADS_ON:
+        raise HTTPException(403, "Uploads disabled by host policy")
+    if vm.upload_streams.locked():
+        raise HTTPException(429, "Too many concurrent upload transfers")
+    await vm.upload_streams.acquire()
+    if vms.get(str(user_id)) is not vm or not vm.live():
+        vm.upload_streams.release()
+        raise HTTPException(409, "Browser stopped")
+    vm.touched = time.time()
+    client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(30, connect=3))
+    return await open_upload(client, f"http://{vm.ip}:8081/uploads/{upload_id}",
+        headers={"Authorization": f"Bearer {vm.token}"},
+        max_bytes=UP_FILE * MIB, on_close=vm.upload_streams.release)
+
+@app.delete("/vm/{user_id}/uploads/{upload_id}")
+async def upload_delete(user_id: uuid.UUID, upload_id: str):
+    if not re.fullmatch(r"[0-9a-f]{1,64}", upload_id):
+        raise HTTPException(404, "Upload not found")
+    vm = vms.get(str(user_id))
+    if not vm or not vm.live():
+        raise HTTPException(409, "Create browser first")
+    if not UPLOADS_ON:
+        raise HTTPException(403, "Uploads disabled by host policy")
+    vm.touched = time.time()
+    try:
+        return await guest_raw(vm, "DELETE", f"/uploads/{upload_id}")
+    except httpx.HTTPError:
+        raise HTTPException(502, "Guest unavailable")
+
+@app.delete("/vm/{user_id}/uploads")
+async def uploads_clear(user_id: uuid.UUID):
+    vm = vms.get(str(user_id))
+    if not vm or not vm.live():
+        raise HTTPException(409, "Create browser first")
+    if not UPLOADS_ON:
+        raise HTTPException(403, "Uploads disabled by host policy")
+    vm.touched = time.time()
+    try:
+        return await guest_raw(vm, "DELETE", "/uploads")
+    except httpx.HTTPError:
+        raise HTTPException(502, "Guest unavailable")
 
 @app.post("/vm/{user_id}/call")
 async def call(user_id: uuid.UUID, body: Call):

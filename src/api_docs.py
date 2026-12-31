@@ -173,7 +173,8 @@ def admin_responses(*codes):
 
 def browser_responses(name):
     has_id = name not in ("start_browser", "browser_status", "stop_browser", "list_tabs",
-                          "new_tab", "set_viewport", "list_downloads")
+                          "new_tab", "set_viewport", "list_downloads", "list_uploads",
+                          "clear_uploads", "upload_file")
     errors = {
         "401": "Missing, invalid or revoked user token.",
         "503": "Runner unavailable or busy.",

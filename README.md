@@ -142,6 +142,22 @@ pytest -m 'kvm or integration'            # requires Docker / KVM
 docker compose -f compose.yaml -f compose.build.yaml up --build
 ```
 
+### Uploading files (forms)
+
+To automate a web form that requires a file upload, first store the file in the
+session's ephemeral upload area, then attach it to a file input.
+
+1. `POST /v1/browser/uploads` as `multipart/form-data` with the file in the
+   `file` field. The response returns an upload descriptor containing an `id`.
+2. `POST /v1/browser/tabs/{tab_id}/upload` with a JSON body such as
+   `{"selector": "input[type=file]", "uploads": ["<id>"]}`. FireBrowse calls
+   Playwright `set_input_files` on the matched `<input type=file>`.
+
+Uploads live only inside the microVM and are removed when the session stops.
+Host limits: `FB_UPLOADS` enables or disables uploads (default `1`),
+`FB_UPLOAD_MAX_FILE_MIB` sets the per-file cap in MiB (default `32`) and
+`FB_UPLOAD_QUOTA_MIB` sets the total per-session quota in MiB (default `96`).
+
 ## License
 
 Released under the Apache License 2.0. See [LICENSE](LICENSE).

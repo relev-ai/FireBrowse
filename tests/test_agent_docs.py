@@ -59,6 +59,8 @@ class SchemaTests(unittest.TestCase):
             for method, op in ops.items():
                 if "requestBody" not in op:
                     continue
+                if "application/json" not in op["requestBody"]["content"]:
+                    continue
                 with self.subTest(path=path, method=method):
                     body = op["requestBody"]["content"]["application/json"]
                     model = getattr(models, body["schema"]["$ref"].split("/")[-1])

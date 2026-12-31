@@ -12,21 +12,23 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import Body, Query, FastAPI, Depends, HTTPException, Response
+from fastapi import Body, Query, FastAPI, Depends, HTTPException, UploadFile, File, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import api_docs as docs
 from version import __version__
-from download_transport import open_download
-from models import NewUser, NewTab, Navigate, Click, Drag, Point, TypeText, Key, Scroll, SelectorClick, Fill, Viewport, BrowserStatus, TabsResponse, TabInfo, SnapshotResponse, UserCreated, UserUpdate, UserConfig, DownloadInfo, DownloadsResponse
+from download_transport import open_download, open_upload
+from models import NewUser, NewTab, Navigate, Click, Drag, Point, TypeText, Key, Scroll, SelectorClick, Fill, Viewport, BrowserStatus, TabsResponse, TabInfo, SnapshotResponse, UserCreated, UserUpdate, UserConfig, DownloadInfo, DownloadsResponse, Upload, UploadInfo, UploadsCleared
 
 DB = Path(os.getenv("FB_DB_PATH", "/data/service.sqlite3"))
 CONTROL = os.getenv("FB_RUNNER_SOCKET", "/control/runner.sock")
 AUTH = HTTPBearer(auto_error=False, description="Bearer token for the selected API. Enter only the token value in Swagger UI.")
 ADMIN = os.getenv("FB_SUPERADMIN_TOKEN", "")
 lifecycle = asyncio.Lock()
+# Edge upload size cap; the guest enforces its own per-file limit and total quota.
+UPLOAD_MAX = int(os.getenv("FB_UPLOAD_MAX_FILE_MIB","32")) * 1024 * 1024
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -68,15 +70,16 @@ app=FastAPI(title="FireBrowse",version=__version__,
 
 # Bounded request bodies, including chunked requests. Replays the small body to FastAPI.
 class BodyLimit:
-    def __init__(self, app, maximum=131072): self.app=app; self.maximum=maximum
+    def __init__(self, app, maximum=131072, upload=268435456): self.app=app; self.maximum=maximum; self.upload=upload
     async def __call__(self, scope, receive, send):
         if scope["type"]!="http": return await self.app(scope,receive,send)
+        limit = self.upload if scope["path"].startswith("/v1/browser/uploads") else self.maximum
         chunks=[]; total=0
         while True:
             message=await receive()
             if message["type"]=="http.disconnect": return
             data=message.get("body",b""); total+=len(data)
-            if total>self.maximum:
+            if total>limit:
                 await send({"type":"http.response.start","status":413,"headers":[(b"content-type",b"application/json")]})
                 await send({"type":"http.response.body","body":b'{"detail":"Request too large"}'})
                 return
@@ -174,6 +177,19 @@ def relay(r):
     # Only content-type; never relay cookies, headers or redirects from guest.
     return Response(r.content,status_code=r.status_code,media_type=r.headers.get("content-type","application/json").split(";")[0],
                     headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+async def runner_raw(method, path, *, content, headers=None):
+    # Forward a raw binary body to the runner over the private socket and return its JSON reply.
+    try:
+        transport=httpx.AsyncHTTPTransport(uds=CONTROL)
+        async with httpx.AsyncClient(transport=transport,trust_env=False,timeout=httpx.Timeout(45,connect=3)) as c:
+            r=await c.request(method,"http://runner"+path,content=content,headers=headers or {})
+    except httpx.HTTPError:
+        raise HTTPException(503,"MicroVM runner unavailable; check service health")
+    ct=r.headers.get("content-type","").split(";")[0]
+    if len(r.content)>10*1024*1024 or ct!="application/json":
+        raise HTTPException(502,"Unexpected runner response")
+    return r
+
 
 async def user_rpc(uid,method,suffix="",body=None,start=False):
     try:
@@ -426,6 +442,64 @@ async def download_file(download_id:uuid.UUID,uid:str=Depends(user)):
         raise
     account(uid,200)
     return result
+
+@app.post("/v1/browser/uploads",tags=["Uploads"],response_model=UploadInfo,
+         responses={**docs.browser_responses("upload_file"),403:{"description":"Uploads are disabled by the host."},413:{"description":"The file exceeds the configured upload size limit."},507:{"description":"The session upload quota is full."}})
+async def upload_file(file: UploadFile = File(...), uid: str=Depends(user)):
+    """Stores a file in the session's ephemeral upload area so it can later be attached to a file input. Uploads are discarded when the session stops."""
+    assert_active(uid)
+    data=await file.read()
+    if len(data)>UPLOAD_MAX:
+        account(uid,413)
+        raise HTTPException(413,"The file exceeds the configured upload size limit")
+    try:
+        r=await runner_raw("POST",f"/vm/{uid}/uploads",content=data,headers={
+            "x-upload-name":file.filename or "upload",
+            "x-upload-type":file.content_type or "application/octet-stream"})
+    except HTTPException as e:
+        account(uid,e.status_code)
+        raise
+    account(uid,r.status_code)
+    return relay(r)
+
+@app.get("/v1/browser/uploads",tags=["Uploads"],response_model=list[UploadInfo],
+         responses=docs.browser_responses("list_uploads"))
+async def list_uploads(uid: str=Depends(user)):
+    """Lists the session's ephemeral uploads. Files are removed when the session stops."""
+    return await user_rpc(uid,"GET","/uploads")
+
+@app.get("/v1/browser/uploads/{upload_id}",tags=["Uploads"],
+         response_class=Response,responses={**docs.browser_responses("upload_bytes"),200:{"content":{"application/octet-stream":{"schema":{"type":"string","format":"binary"}}},"description":"Stored bytes as a forced attachment"}})
+async def upload_bytes(upload_id: str, uid: str=Depends(user)):
+    """Streams a previously uploaded file back. The content type matches the value supplied on upload and it is always served as an attachment."""
+    assert_active(uid)
+    try:
+        client=httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=CONTROL),
+                                 trust_env=False,follow_redirects=False,timeout=httpx.Timeout(45,connect=3))
+        result=await open_upload(client,f"http://runner/vm/{uid}/uploads/{upload_id}",public=True)
+    except HTTPException as e:
+        account(uid,e.status_code)
+        raise
+    account(uid,200)
+    return result
+
+@app.delete("/v1/browser/uploads/{upload_id}",tags=["Uploads"],response_model=docs.Deletion,
+         responses=docs.browser_responses("delete_upload"))
+async def delete_upload(upload_id: str, uid: str=Depends(user)):
+    """Removes a single upload and frees its quota."""
+    return await user_rpc(uid,"DELETE",f"/uploads/{upload_id}")
+
+@app.delete("/v1/browser/uploads",tags=["Uploads"],response_model=UploadsCleared,
+         responses=docs.browser_responses("clear_uploads"))
+async def clear_uploads(uid: str=Depends(user)):
+    """Removes every upload in the session and returns how many files were cleared."""
+    return await user_rpc(uid,"DELETE","/uploads")
+
+@app.post("/v1/browser/tabs/{tab_id}/upload",tags=["Uploads"],response_model=TabInfo,
+         responses=docs.browser_responses("upload_to_tab"))
+async def upload_to_tab(tab_id: uuid.UUID, body: Upload = Body(openapi_examples={"request": {"value": {"selector": "input[type=file]", "uploads": ["0a1b2c3d4e5f6071"]}}}), uid: str=Depends(user)):
+    """Attaches previously uploaded files to one file input matched by a Playwright selector using set_input_files."""
+    return await action(uid,"upload",tab_id,body)
 
 @app.get("/v1/browser/tabs",tags=["Tabs"],response_model=TabsResponse,
          responses=docs.browser_responses("list_tabs"))

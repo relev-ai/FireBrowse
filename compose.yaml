@@ -42,6 +42,9 @@ services:
       FB_WEB_PORTS: ${FB_WEB_PORTS:-80,443}
       FB_ALLOW_PRIVATE_CIDRS: ${FB_ALLOW_PRIVATE_CIDRS:-}
       FB_DENY_CIDRS: ${FB_DENY_CIDRS:-}
+      FB_UPLOADS: ${FB_UPLOADS:-1}
+      FB_UPLOAD_MAX_FILE_MIB: ${FB_UPLOAD_MAX_FILE_MIB:-32}
+      FB_UPLOAD_QUOTA_MIB: ${FB_UPLOAD_QUOTA_MIB:-96}
     volumes:
       - control:/control
       - vm-state:/vmstate
