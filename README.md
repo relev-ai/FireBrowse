@@ -18,6 +18,7 @@
 - [Architecture](#architecture)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
+- [Migrating from 0.1.0](#migrating-from-010)
 - [Development](#development)
 - [License](#license)
 
@@ -121,6 +122,15 @@ FireBrowse is configured through environment variables (read from `.env`).
 | `FB_MAX_SESSION_SECONDS` | no | `14400` | Hard limit on a single browser session |
 | `FB_ALLOW_PRIVATE_CIDRS` | no | - | CIDRs a browser may reach (comma-separated) |
 | `FB_DENY_CIDRS` | no | - | CIDRs a browser may not reach; overrides allow |
+
+## Migrating from 0.1.0
+
+In 0.2.0 every application and deployment environment variable was renamed with
+an `FB_` prefix. Update your `.env` by prefixing each existing key with `FB_`
+(for example `SUPERADMIN_TOKEN` -> `FB_SUPERADMIN_TOKEN`). Guest-internal
+`GUEST_*` variables and the Dockerfile build ARGs (`FC_*`, `PLAYWRIGHT_VERSION`)
+are unchanged. See [.env.example](.env.example) for the current list and
+[CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 ## Development
 
